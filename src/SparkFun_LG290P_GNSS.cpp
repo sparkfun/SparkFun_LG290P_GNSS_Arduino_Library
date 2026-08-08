@@ -2253,179 +2253,159 @@ int LG290P::fwSendReset()
 // send firmware metadata, and erase flash; returns true when device is ready for data packets
 bool LG290P::updateFirmwareBegin(size_t firmwareSize, uint32_t firmwareCrc32, bool skipSoftwareReset)
 {
+    do
+    {
+        fwCleanup();
+
+        _fw.accumBuf = (uint8_t *)malloc(LG290P_MAX_PAYLOAD_BYTES);
+        _fw.response = (uint8_t *)malloc(256);
+        if (!_fw.accumBuf || !_fw.response)
+            break;
+
+        _fw.firmwareSize = firmwareSize;
+        _fw.firmwareCrc = firmwareCrc32;
+        _fw.packetCount = (int32_t)((firmwareSize + LG290P_MAX_PAYLOAD_BYTES - 1) / LG290P_MAX_PAYLOAD_BYTES);
+
+        if (!skipSoftwareReset) {
+            // Reboot module into bootloader mode
+            sendCommandNoResponse("PQTMSRR", 0); // Zero maxWaitMs
+            //delay(500); // Extra delay here seems to cause problems?
+
+            // Drain any reboot acknowledgment bytes for 250 ms
+            // Tune and test this carefully!
+            // 250ms is OK for LG290P03AANR01A06S with a PQTMSRR software reset
+            // 250ms is OK for LG290P03AANR02A01S with a PQTMSRR software reset
+            uint32_t drainDeadline = millis() + 250;
+            while (millis() < drainDeadline)
+            {
+                if (serialAvailable())
+                    serialRead();
+            }
+        }
+
+        // POWER_ON: send SYNC_WORD1 repeatedly until RSP_WORD1 is received
+        static const uint8_t syncWord1[4] = {0x09, 0x13, 0x4C, 0x51};
+        static const uint8_t rspWord1[4] = {0x4D, 0x3A, 0xFC, 0xAA};
+        bool gotRsp1 = false;
+        for (int attempt = 0; attempt < 8 && !gotRsp1; attempt++)
+        {
+            _hwSerialPort->write(syncWord1, 4);
+            uint8_t matchIdx = 0;
+            uint32_t deadline = millis() + 250;
+            while (millis() < deadline && !gotRsp1)
+            {
+                uint8_t b;
+                if (fwSerialWaitByte(&b, 10) <= 0)
+                    continue;
+                if (b == rspWord1[matchIdx])
+                {
+                    if (++matchIdx == 4)
+                        gotRsp1 = true;
+                }
+                else
+                {
+                    matchIdx = (b == rspWord1[0]) ? 1 : 0;
+                }
+            }
+        }
+        if (!gotRsp1)
+            break;
+
+        // SYNC: send SYNC_WORD2, wait for RSP_WORD2
+        static const uint8_t syncWord2[4] = {0x04, 0xA5, 0x03, 0x12};
+        static const uint8_t rspWord2[4] = {0xA0, 0x5B, 0xFD, 0x55};
+        _hwSerialPort->write(syncWord2, 4);
+        {
+            uint8_t matchIdx = 0;
+            bool gotRsp2 = false;
+            uint32_t deadline = millis() + 500;
+            while (millis() < deadline && !gotRsp2)
+            {
+                uint8_t b;
+                if (fwSerialWaitByte(&b, 50) <= 0)
+                    continue;
+                if (b == rspWord2[matchIdx])
+                {
+                    if (++matchIdx == 4)
+                        gotRsp2 = true;
+                }
+                else
+                {
+                    matchIdx = (b == rspWord2[0]) ? 1 : 0;
+                }
+            }
+            if (!gotRsp2)
+                break;
+        }
+
+        // BOOT_VERSION: query and validate
+        fwSendGetVersion();
+        if (!fwGetResponse(500))
+            break;
+
+        {
+            uint8_t *r = _fw.response;
+
+            uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
+            uint32_t rxCrc = ((uint32_t)r[12] << 24) | ((uint32_t)r[13] << 16) | ((uint32_t)r[14] << 8) | r[15];
+            if (r[0] != 0xAA ||
+                r[1] != 2 ||
+                r[2] != 0 ||
+                r[3] != 0 ||
+                r[4] != 7 ||
+                r[5] != 2 ||
+                r[6] != 0x71 ||
+                rxCrc != crc ||
+                r[16] != 0x55)
+            {
+                break;
+            }
+            if (fwGetCommandStatus(&r[7]) != 0)
+                break;
+        }
+
+        // FIRMWARE_INFO: send metadata, validate ACK
+        fwSendFirmwareInfo();
+        if (!fwGetResponse(500))
+            break;
+
+        {
+            uint8_t *r = _fw.response;
+            uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
+            uint32_t rxCrc = ((uint32_t)r[9] << 24) | ((uint32_t)r[10] << 16) | ((uint32_t)r[11] << 8) | r[12];
+            if (r[0] != 0xAA || r[1] != 0x02 || r[2] != 0 || r[3] != 0 || r[4] != 4 || r[5] != 2 ||
+                (r[6] != 2 && r[6] != 0) || rxCrc != crc || r[13] != 0x55)
+            {
+                break;
+            }
+            if (fwGetCommandStatus(&r[7]) != 0)
+                break;
+        }
+
+        // FIRMWARE_ERASE: erase flash, wait up to 30 s
+        fwSendErase();
+        if (!fwGetResponse(30000))
+            break;
+
+        {
+            uint8_t *r = _fw.response;
+            uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
+            uint32_t rxCrc = ((uint32_t)r[9] << 24) | ((uint32_t)r[10] << 16) | ((uint32_t)r[11] << 8) | r[12];
+            if (r[0] != 0xAA || r[1] != 0x02 || r[2] != 0 || r[3] != 0 || r[4] != 4 || r[5] != 2 ||
+                (r[6] != 3 && r[6] != 0) || rxCrc != crc || r[13] != 0x55)
+            {
+                break;
+            }
+            if (fwGetCommandStatus(&r[7]) != 0)
+                break;
+        }
+
+        return true;
+    } while (0);
+
+    // Cleanup after the error
     fwCleanup();
-
-    _fw.accumBuf = (uint8_t *)malloc(LG290P_MAX_PAYLOAD_BYTES);
-    _fw.response = (uint8_t *)malloc(256);
-    if (!_fw.accumBuf || !_fw.response)
-    {
-        fwCleanup();
-        return false;
-    }
-
-    _fw.firmwareSize = firmwareSize;
-    _fw.firmwareCrc = firmwareCrc32;
-    _fw.packetCount = (int32_t)((firmwareSize + LG290P_MAX_PAYLOAD_BYTES - 1) / LG290P_MAX_PAYLOAD_BYTES);
-
-    if (!skipSoftwareReset) {
-        // Reboot module into bootloader mode
-        sendCommandNoResponse("PQTMSRR", 0); // Zero maxWaitMs
-        //delay(500); // Extra delay here seems to cause problems?
-
-        // Drain any reboot acknowledgment bytes for 250 ms
-        // Tune and test this carefully!
-        // 250ms is OK for LG290P03AANR01A06S with a PQTMSRR software reset
-        // 250ms is OK for LG290P03AANR02A01S with a PQTMSRR software reset
-        uint32_t drainDeadline = millis() + 250;
-        while (millis() < drainDeadline)
-        {
-            if (serialAvailable())
-                serialRead();
-        }
-    }
-
-    // POWER_ON: send SYNC_WORD1 repeatedly until RSP_WORD1 is received
-    static const uint8_t syncWord1[4] = {0x09, 0x13, 0x4C, 0x51};
-    static const uint8_t rspWord1[4] = {0x4D, 0x3A, 0xFC, 0xAA};
-    bool gotRsp1 = false;
-    for (int attempt = 0; attempt < 8 && !gotRsp1; attempt++)
-    {
-        _hwSerialPort->write(syncWord1, 4);
-        uint8_t matchIdx = 0;
-        uint32_t deadline = millis() + 250;
-        while (millis() < deadline && !gotRsp1)
-        {
-            uint8_t b;
-            if (fwSerialWaitByte(&b, 10) <= 0)
-                continue;
-            if (b == rspWord1[matchIdx])
-            {
-                if (++matchIdx == 4)
-                    gotRsp1 = true;
-            }
-            else
-            {
-                matchIdx = (b == rspWord1[0]) ? 1 : 0;
-            }
-        }
-    }
-    if (!gotRsp1)
-    {
-        fwCleanup();
-        return false;
-    }
-
-    // SYNC: send SYNC_WORD2, wait for RSP_WORD2
-    static const uint8_t syncWord2[4] = {0x04, 0xA5, 0x03, 0x12};
-    static const uint8_t rspWord2[4] = {0xA0, 0x5B, 0xFD, 0x55};
-    _hwSerialPort->write(syncWord2, 4);
-    {
-        uint8_t matchIdx = 0;
-        bool gotRsp2 = false;
-        uint32_t deadline = millis() + 500;
-        while (millis() < deadline && !gotRsp2)
-        {
-            uint8_t b;
-            if (fwSerialWaitByte(&b, 50) <= 0)
-                continue;
-            if (b == rspWord2[matchIdx])
-            {
-                if (++matchIdx == 4)
-                    gotRsp2 = true;
-            }
-            else
-            {
-                matchIdx = (b == rspWord2[0]) ? 1 : 0;
-            }
-        }
-        if (!gotRsp2)
-        {
-            fwCleanup();
-            return false;
-        }
-    }
-
-    // BOOT_VERSION: query and validate
-    fwSendGetVersion();
-    if (!fwGetResponse(500))
-    {
-        fwCleanup();
-        return false;
-    }
-    {
-        uint8_t *r = _fw.response;
-
-        uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
-        uint32_t rxCrc = ((uint32_t)r[12] << 24) | ((uint32_t)r[13] << 16) | ((uint32_t)r[14] << 8) | r[15];
-        if (r[0] != 0xAA ||
-            r[1] != 2 ||
-            r[2] != 0 ||
-            r[3] != 0 ||
-            r[4] != 7 ||
-            r[5] != 2 ||
-            r[6] != 0x71 ||
-            rxCrc != crc ||
-            r[16] != 0x55)
-        {
-            fwCleanup();
-            return false;
-        }
-        if (fwGetCommandStatus(&r[7]) != 0)
-        {
-            fwCleanup();
-            return false;
-        }
-    }
-
-    // FIRMWARE_INFO: send metadata, validate ACK
-    fwSendFirmwareInfo();
-    if (!fwGetResponse(500))
-    {
-        fwCleanup();
-        return false;
-    }
-    {
-        uint8_t *r = _fw.response;
-        uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
-        uint32_t rxCrc = ((uint32_t)r[9] << 24) | ((uint32_t)r[10] << 16) | ((uint32_t)r[11] << 8) | r[12];
-        if (r[0] != 0xAA || r[1] != 0x02 || r[2] != 0 || r[3] != 0 || r[4] != 4 || r[5] != 2 ||
-            (r[6] != 2 && r[6] != 0) || rxCrc != crc || r[13] != 0x55)
-        {
-            fwCleanup();
-            return false;
-        }
-        if (fwGetCommandStatus(&r[7]) != 0)
-        {
-            fwCleanup();
-            return false;
-        }
-    }
-
-    // FIRMWARE_ERASE: erase flash, wait up to 30 s
-    fwSendErase();
-    if (!fwGetResponse(30000))
-    {
-        fwCleanup();
-        return false;
-    }
-    {
-        uint8_t *r = _fw.response;
-        uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
-        uint32_t rxCrc = ((uint32_t)r[9] << 24) | ((uint32_t)r[10] << 16) | ((uint32_t)r[11] << 8) | r[12];
-        if (r[0] != 0xAA || r[1] != 0x02 || r[2] != 0 || r[3] != 0 || r[4] != 4 || r[5] != 2 ||
-            (r[6] != 3 && r[6] != 0) || rxCrc != crc || r[13] != 0x55)
-        {
-            fwCleanup();
-            return false;
-        }
-        if (fwGetCommandStatus(&r[7]) != 0)
-        {
-            fwCleanup();
-            return false;
-        }
-    }
-
-    return true;
+    return false;
 }
 
 // Accept a chunk of firmware bytes; accumulates into 4096-byte packets and sends each with ACK
