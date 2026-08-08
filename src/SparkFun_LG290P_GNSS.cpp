@@ -2039,12 +2039,6 @@ bool LG290P::fwGetResponse(uint32_t timeoutMs)
     return false;
 }
 
-// Extract the 2-byte big-endian status field from a response payload; 0 = success
-uint16_t LG290P::fwGetCommandStatus(const uint8_t *data)
-{
-    return (((uint16_t)data[0]) << 8) | data[1];
-}
-
 // Check the response
 bool LG290P::fwCheckResponseStatus(uint8_t txClass, uint8_t txId, uint32_t timeout)
 {
