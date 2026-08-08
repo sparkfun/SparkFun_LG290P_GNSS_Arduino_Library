@@ -31,6 +31,8 @@ static const int lg290pParserCount = sizeof(lg290pParserTable) / sizeof(lg290pPa
 // Account for the largest message
 #define BUFFER_LENGTH 3000
 
+#define LG290P_MAX_PAYLOAD_BYTES    (4 * 1024)
+
 //----------------------------------------
 // Globals
 //----------------------------------------
@@ -2155,7 +2157,7 @@ bool LG290P::updateFirmwareBegin(size_t firmwareSize, uint32_t firmwareCrc32, bo
 {
     fwCleanup();
 
-    _fw.accumBuf = (uint8_t *)malloc(4096);
+    _fw.accumBuf = (uint8_t *)malloc(LG290P_MAX_PAYLOAD_BYTES);
     _fw.response = (uint8_t *)malloc(256);
     if (!_fw.accumBuf || !_fw.response)
     {
@@ -2165,7 +2167,7 @@ bool LG290P::updateFirmwareBegin(size_t firmwareSize, uint32_t firmwareCrc32, bo
 
     _fw.firmwareSize = firmwareSize;
     _fw.firmwareCrc = firmwareCrc32;
-    _fw.packetCount = (int32_t)((firmwareSize + 4095) / 4096);
+    _fw.packetCount = (int32_t)((firmwareSize + LG290P_MAX_PAYLOAD_BYTES - 1) / LG290P_MAX_PAYLOAD_BYTES);
 
     if (!skipSoftwareReset) {
         // Reboot module into bootloader mode
@@ -2257,14 +2259,14 @@ bool LG290P::updateFirmwareBegin(size_t firmwareSize, uint32_t firmwareCrc32, bo
 
         uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
         uint32_t rxCrc = ((uint32_t)r[12] << 24) | ((uint32_t)r[13] << 16) | ((uint32_t)r[14] << 8) | r[15];
-        if (r[0] != 0xAA || 
-            r[1] != 2 || 
-            r[2] != 0 || 
-            r[3] != 0 || 
-            r[4] != 7 || 
-            r[5] != 2 || 
+        if (r[0] != 0xAA ||
+            r[1] != 2 ||
+            r[2] != 0 ||
+            r[3] != 0 ||
+            r[4] != 7 ||
+            r[5] != 2 ||
             r[6] != 0x71 ||
-            rxCrc != crc || 
+            rxCrc != crc ||
             r[16] != 0x55)
         {
             fwCleanup();
@@ -2337,7 +2339,7 @@ bool LG290P::updateFirmware(const uint8_t *data, size_t bytesToWrite)
     size_t dataIdx = 0;
     while (dataIdx < bytesToWrite)
     {
-        size_t space = 4096 - _fw.accumLen;
+        size_t space = LG290P_MAX_PAYLOAD_BYTES - _fw.accumLen;
         size_t copyLen = bytesToWrite - dataIdx;
         if (copyLen > space)
             copyLen = space;
@@ -2346,9 +2348,9 @@ bool LG290P::updateFirmware(const uint8_t *data, size_t bytesToWrite)
         _fw.accumLen += copyLen;
         dataIdx += copyLen;
 
-        if (_fw.accumLen == 4096)
+        if (_fw.accumLen == LG290P_MAX_PAYLOAD_BYTES)
         {
-            fwSendPacket(_fw.accumBuf, 4096, _fw.packetNumber);
+            fwSendPacket(_fw.accumBuf, LG290P_MAX_PAYLOAD_BYTES, _fw.packetNumber);
             if (!fwGetResponse(500))
                 return false;
 
