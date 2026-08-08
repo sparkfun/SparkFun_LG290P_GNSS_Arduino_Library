@@ -2367,17 +2367,16 @@ bool LG290P::updateFirmware(const uint8_t *data, size_t bytesToAdd)
     if (!_fw.accumBuf || !_fw.response)
         return false;
 
-    size_t dataIdx = 0;
-    while (dataIdx < bytesToAdd)
+    while (bytesToAdd > 0)
     {
         size_t space = LG290P_MAX_PAYLOAD_BYTES - _fw.accumLen;
-        size_t copyLen = bytesToAdd - dataIdx;
+        size_t copyLen = bytesToAdd;
         if (copyLen > space)
             copyLen = space;
 
-        memcpy(_fw.accumBuf + _fw.accumLen, data + dataIdx, copyLen);
+        memcpy(_fw.accumBuf + _fw.accumLen, data, copyLen);
         _fw.accumLen += copyLen;
-        dataIdx += copyLen;
+        bytesToAdd -= copyLen;
 
         if (_fw.accumLen == LG290P_MAX_PAYLOAD_BYTES)
         {
