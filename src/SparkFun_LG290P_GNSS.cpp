@@ -2153,7 +2153,7 @@ void LG290P::fwInsertBigEndian(uint32_t val, uint8_t *buf)
 }
 
 // Send bootloader version query (class 0x02, msg 0x71)
-int LG290P::fwSendGetVersion()
+bool LG290P::fwSendGetVersion()
 {
     uint8_t cmd[10];
     cmd[0] = 0xAA;
@@ -2165,11 +2165,12 @@ int LG290P::fwSendGetVersion()
     uint32_t crc = computeFirmwareCrc32(0, &cmd[1], 4);
     fwInsertBigEndian(crc, &cmd[5]);
     _hwSerialPort->write(cmd, 10);
-    return 0;
+
+    return fwCheckResponseStatus(cmd[1], cmd[2], 500);
 }
 
 // Send firmware metadata — total length and CRC32 — so the device can validate after upload (class 0x02, msg 0x02)
-int LG290P::fwSendFirmwareInfo()
+bool LG290P::fwSendFirmwareInfo()
 {
     uint8_t cmd[26];
     cmd[0] = 0xAA;
@@ -2185,11 +2186,12 @@ int LG290P::fwSendFirmwareInfo()
     uint32_t crc = computeFirmwareCrc32(0, &cmd[1], sizeof(cmd) - 1 - 4 - 1);
     fwInsertBigEndian(crc, &cmd[21]);
     _hwSerialPort->write(cmd, sizeof(cmd));
-    return 0;
+
+    return fwCheckResponseStatus(cmd[1], cmd[2], 500);
 }
 
 // Send flash erase command (class 0x02, msg 0x03); device may take up to 30 s to respond
-int LG290P::fwSendErase()
+bool LG290P::fwSendErase()
 {
     uint8_t cmd[10];
     cmd[0] = 0xAA;
@@ -2201,7 +2203,8 @@ int LG290P::fwSendErase()
     uint32_t crc = computeFirmwareCrc32(0, &cmd[1], 4);
     fwInsertBigEndian(crc, &cmd[5]);
     _hwSerialPort->write(cmd, 10);
-    return 0;
+
+    return fwCheckResponseStatus(cmd[1], cmd[2], 30 * 1000);
 }
 
 // Send a firmware data packet; CRC computed in two chained passes to avoid a large stack buffer.
@@ -2234,7 +2237,7 @@ int LG290P::fwSendPacket(const uint8_t *data, size_t len, int32_t packetNum)
 }
 
 // Send reset command to boot into the newly flashed firmware (class 0x02, msg 0x31)
-int LG290P::fwSendReset()
+bool LG290P::fwSendReset()
 {
     uint8_t cmd[10];
     cmd[0] = 0xAA;
@@ -2246,7 +2249,8 @@ int LG290P::fwSendReset()
     uint32_t crc = computeFirmwareCrc32(0, &cmd[1], 4);
     fwInsertBigEndian(crc, &cmd[5]);
     _hwSerialPort->write(cmd, 10);
-    return 0;
+
+    return fwCheckResponseStatus(cmd[1], cmd[2], 500);
 }
 
 // Reboot module into bootloader mode, negotiate sync words, validate bootloader version,
@@ -2339,66 +2343,16 @@ bool LG290P::updateFirmwareBegin(size_t firmwareSize, uint32_t firmwareCrc32, bo
         }
 
         // BOOT_VERSION: query and validate
-        fwSendGetVersion();
-        if (!fwGetResponse(500))
+        if (!fwSendGetVersion())
             break;
-
-        {
-            uint8_t *r = _fw.response;
-
-            uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
-            uint32_t rxCrc = ((uint32_t)r[12] << 24) | ((uint32_t)r[13] << 16) | ((uint32_t)r[14] << 8) | r[15];
-            if (r[0] != 0xAA ||
-                r[1] != 2 ||
-                r[2] != 0 ||
-                r[3] != 0 ||
-                r[4] != 7 ||
-                r[5] != 2 ||
-                r[6] != 0x71 ||
-                rxCrc != crc ||
-                r[16] != 0x55)
-            {
-                break;
-            }
-            if (fwGetCommandStatus(&r[7]) != 0)
-                break;
-        }
 
         // FIRMWARE_INFO: send metadata, validate ACK
-        fwSendFirmwareInfo();
-        if (!fwGetResponse(500))
+        if (!fwSendFirmwareInfo())
             break;
-
-        {
-            uint8_t *r = _fw.response;
-            uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
-            uint32_t rxCrc = ((uint32_t)r[9] << 24) | ((uint32_t)r[10] << 16) | ((uint32_t)r[11] << 8) | r[12];
-            if (r[0] != 0xAA || r[1] != 0x02 || r[2] != 0 || r[3] != 0 || r[4] != 4 || r[5] != 2 ||
-                (r[6] != 2 && r[6] != 0) || rxCrc != crc || r[13] != 0x55)
-            {
-                break;
-            }
-            if (fwGetCommandStatus(&r[7]) != 0)
-                break;
-        }
 
         // FIRMWARE_ERASE: erase flash, wait up to 30 s
-        fwSendErase();
-        if (!fwGetResponse(30000))
+        if (!fwSendErase())
             break;
-
-        {
-            uint8_t *r = _fw.response;
-            uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
-            uint32_t rxCrc = ((uint32_t)r[9] << 24) | ((uint32_t)r[10] << 16) | ((uint32_t)r[11] << 8) | r[12];
-            if (r[0] != 0xAA || r[1] != 0x02 || r[2] != 0 || r[3] != 0 || r[4] != 4 || r[5] != 2 ||
-                (r[6] != 3 && r[6] != 0) || rxCrc != crc || r[13] != 0x55)
-            {
-                break;
-            }
-            if (fwGetCommandStatus(&r[7]) != 0)
-                break;
-        }
 
         return true;
     } while (0);

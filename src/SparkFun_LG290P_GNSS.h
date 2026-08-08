@@ -1660,12 +1660,13 @@ class LG290P
     bool fwGetResponse(uint32_t timeoutMs);
     bool fwCheckResponseStatus(uint8_t txClass, uint8_t txId, uint32_t timeout);
     uint16_t fwGetCommandStatus(const uint8_t *data);
+    uint32_t fwGetBigEndian(uint8_t * buffer);
     void fwInsertBigEndian(uint32_t val, uint8_t *buf);
-    int fwSendGetVersion();
-    int fwSendFirmwareInfo();
-    int fwSendErase();
+    bool fwSendGetVersion();
+    bool fwSendFirmwareInfo();
+    bool fwSendErase();
     int fwSendPacket(const uint8_t *data, size_t len, int32_t packetNum);
-    int fwSendReset();
+    bool fwSendReset();
 
     // Satellite reporting
     std::map<std::string /* talker id */, unsigned long /* millis */> satelliteUpdateTime;
