@@ -2369,33 +2369,35 @@ bool LG290P::updateFirmware(const uint8_t *data, size_t bytesToAdd)
 
     while (bytesToAdd > 0)
     {
+        // Determine the space remaining in the buffer
         size_t space = LG290P_MAX_PAYLOAD_BYTES - _fw.accumLen;
         size_t copyLen = bytesToAdd;
         if (copyLen > space)
             copyLen = space;
 
+        // Copy this data into the buffer
         memcpy(_fw.accumBuf + _fw.accumLen, data, copyLen);
+
+        // Account for the new data
         _fw.accumLen += copyLen;
         bytesToAdd -= copyLen;
+        _fw.firmwareSize -= copyLen;
 
-        if (_fw.accumLen == LG290P_MAX_PAYLOAD_BYTES)
+        // Determine if it is time to send a firmware packet to the LG290P
+        if ((_fw.accumLen == LG290P_MAX_PAYLOAD_BYTES) || (_fw.firmwareSize == 0))
         {
-            if (!fwSendPacket(_fw.accumBuf, LG290P_MAX_PAYLOAD_BYTES, false))
+            if (!fwSendPacket(_fw.accumBuf, _fw.accumLen, (_fw.firmwareSize == 0)))
                 return false;
         }
     }
     return true;
 }
 
-// Flush any remaining partial packet, free update buffers; returns true if all bytes were acknowledged
+// Free update buffers; returns true if all bytes were acknowledged
 bool LG290P::updateFirmwareEnd()
 {
-    bool ok = true;
-    if (_fw.accumLen > 0)
-        ok = fwSendPacket(_fw.accumBuf, _fw.accumLen, true);
-
     fwCleanup();
-    return ok;
+    return true;
 }
 
 // Send bootloader reset command then poll for up to maxWaitSeconds for the new firmware to respond

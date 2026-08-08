@@ -1488,7 +1488,7 @@ class LG290P
     bool updateFirmware(const uint8_t *data, size_t bytesToWrite);
 
     /**
-     * @brief Flush any remaining buffered bytes as a final (partial) firmware packet.
+     * @brief Cleanup after the firmware update
      * @return true if the last packet was accepted, false on error
      */
     bool updateFirmwareEnd();
