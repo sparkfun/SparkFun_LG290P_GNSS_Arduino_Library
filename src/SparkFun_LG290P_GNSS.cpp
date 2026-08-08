@@ -2362,16 +2362,16 @@ bool LG290P::updateFirmwareBegin(size_t firmwareSize, uint32_t firmwareCrc32, bo
 }
 
 // Accept a chunk of firmware bytes; accumulates into 4096-byte packets and sends each with ACK
-bool LG290P::updateFirmware(const uint8_t *data, size_t bytesToWrite)
+bool LG290P::updateFirmware(const uint8_t *data, size_t bytesToAdd)
 {
     if (!_fw.accumBuf || !_fw.response)
         return false;
 
     size_t dataIdx = 0;
-    while (dataIdx < bytesToWrite)
+    while (dataIdx < bytesToAdd)
     {
         size_t space = LG290P_MAX_PAYLOAD_BYTES - _fw.accumLen;
-        size_t copyLen = bytesToWrite - dataIdx;
+        size_t copyLen = bytesToAdd - dataIdx;
         if (copyLen > space)
             copyLen = space;
 
