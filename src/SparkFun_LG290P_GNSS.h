@@ -1641,7 +1641,7 @@ class LG290P
     {
         size_t firmwareSize = 0;
         uint32_t firmwareCrc = 0;
-        int32_t packetNumber = 0;
+        uint32_t packetNumber = 0;
         int32_t packetCount = 0;
         uint8_t *accumBuf = nullptr; // malloc'd 4096 bytes in updateFirmwareBegin()
         size_t accumLen = 0;
@@ -1665,7 +1665,7 @@ class LG290P
     bool fwSendGetVersion();
     bool fwSendFirmwareInfo();
     bool fwSendErase();
-    int fwSendPacket(const uint8_t *data, size_t len, int32_t packetNum);
+    int fwSendPacket(const uint8_t *data, size_t len);
     bool fwSendReset();
 
     // Satellite reporting

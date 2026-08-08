@@ -2208,7 +2208,7 @@ bool LG290P::fwSendErase()
 }
 
 // Send a firmware data packet; CRC computed in two chained passes to avoid a large stack buffer.
-int LG290P::fwSendPacket(const uint8_t *data, size_t len, int32_t packetNum)
+int LG290P::fwSendPacket(const uint8_t *data, size_t len)
 {
     size_t lengthPayload = 4 + len;
     //size_t commandLength = 1 + 1 + 1 + 2 + lengthPayload + 4 + 1;
@@ -2220,7 +2220,7 @@ int LG290P::fwSendPacket(const uint8_t *data, size_t len, int32_t packetNum)
     frame[2] = 0x04;
     frame[3] = (uint8_t)(lengthPayload >> 8);
     frame[4] = (uint8_t)(lengthPayload & 0xff);
-    fwInsertBigEndian((uint32_t)packetNum, &frame[5]);
+    fwInsertBigEndian(_fw.packetNumber, &frame[5]);
 
     // CRC covers: class + id + length[2] + packetNum[4] + data[len] (= commandLength - 6)
     uint32_t crc = computeFirmwareCrc32(0, &frame[1], 8);
@@ -2382,7 +2382,7 @@ bool LG290P::updateFirmware(const uint8_t *data, size_t bytesToWrite)
 
         if (_fw.accumLen == LG290P_MAX_PAYLOAD_BYTES)
         {
-            fwSendPacket(_fw.accumBuf, LG290P_MAX_PAYLOAD_BYTES, _fw.packetNumber);
+            fwSendPacket(_fw.accumBuf, LG290P_MAX_PAYLOAD_BYTES);
             if (!fwGetResponse(500))
                 return false;
 
@@ -2409,7 +2409,7 @@ bool LG290P::updateFirmwareEnd()
     bool ok = true;
     if (_fw.accumLen > 0)
     {
-        fwSendPacket(_fw.accumBuf, _fw.accumLen, _fw.packetNumber);
+        fwSendPacket(_fw.accumBuf, _fw.accumLen);
 
         // After sending the final packet, the bootloader may take up to 30 s to validate the full firmware and respond
 
