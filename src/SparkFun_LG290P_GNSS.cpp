@@ -2066,78 +2066,78 @@ bool LG290P::fwCheckResponseStatus(uint8_t txClass, uint8_t txId, uint32_t timeo
     // Validate the status packet
     if (r[0] != 0xAA)              // Header byte
     {
-        Serial.printf("r[0] != 0xaa\r\n");
+        Serial.printf("r[0]: 0x%02x != 0xaa\r\n", r[0]);
         status = false;
     }
     if (r[1] != 2)
     {
-        Serial.printf("r[1] != 2\r\n");
+        Serial.printf("r[1]: 0x%02x != 2\r\n", r[1]);
         status = false;
     }
     if (r[2] != 0)
     {
-        Serial.printf("r[2] != 0\r\n");
+        Serial.printf("r[2]: 0x%02x != 0\r\n", r[2]);
         status = false;
     }
     if (r[3] != (payloadBytes >> 8))
     {
-        Serial.printf("r[2] != 0x%02x\r\n", payloadBytes >> 8);
+        Serial.printf("r[3]: 0x%02x != 0x%02x\r\n", r[3], payloadBytes >> 8);
         status = false;
     }
     if (r[4] != (payloadBytes & 0xff))
     {
-        Serial.printf("r[3] != 0x%02x\r\n", payloadBytes & 0xff);
+        Serial.printf("r[4]: 0x%02x != 0x%02x\r\n", r[4], payloadBytes & 0xff);
         status = false;
     }
     if (r[5] != txClass)
     {
-        Serial.printf("r[5] != 0x%02x\r\n", txClass);
+        Serial.printf("r[5]: 0x%02x != 0x%02x\r\n", r[5], txClass);
         status = false;
     }
     if (r[6] != txId)
     {
-        Serial.printf("r[6] != 0x%02x\r\n", txId);
+        Serial.printf("r[6]: 0x%02x != 0x%02x\r\n", r[6], txId);
         status = false;
     }
     if (r[_fw.cmdResponseLen - 5] != (uint8_t)(crc >> 24))
     {
-        Serial.printf("r[%d] != 0x%02x\r\n", _fw.cmdResponseLen - 5,
-                      (uint8_t)(crc >> 24));
+        Serial.printf("r[%d]: 0x%02x != 0x%02x\r\n", _fw.cmdResponseLen - 5,
+                      r[_fw.cmdResponseLen - 5], (uint8_t)(crc >> 24));
         status = false;
     }
     if (r[_fw.cmdResponseLen - 4] != (uint8_t)(crc >> 16))
     {
-        Serial.printf("r[%d] != 0x%02x\r\n", _fw.cmdResponseLen - 4,
-                      (uint8_t)(crc >> 16));
+        Serial.printf("r[%d]: 0x%02x != 0x%02x\r\n", _fw.cmdResponseLen - 4,
+                      r[_fw.cmdResponseLen - 4], (uint8_t)(crc >> 16));
         status = false;
     }
     if (r[_fw.cmdResponseLen - 3] != (uint8_t)(crc >> 8))
     {
-        Serial.printf("r[%d] != 0x%02x\r\n", _fw.cmdResponseLen - 3,
-                      (uint8_t)(crc >> 8));
+        Serial.printf("r[%d]: 0x%02x != 0x%02x\r\n", _fw.cmdResponseLen - 3,
+                      r[_fw.cmdResponseLen - 3], (uint8_t)(crc >> 8));
         status = false;
     }
     if (r[_fw.cmdResponseLen - 2] != (uint8_t)crc)
     {
-        Serial.printf("r[%d] != 0x%02x\r\n", _fw.cmdResponseLen - 2,
-                      (uint8_t)crc);
+        Serial.printf("r[%d]: 0x%02x != 0x%02x\r\n", _fw.cmdResponseLen - 2,
+                      r[_fw.cmdResponseLen - 2], (uint8_t)crc);
         status = false;
     }
     if (r[_fw.cmdResponseLen - 1] != 0x55)
     {
-        Serial.printf("r[%d] != 0x55\r\n", _fw.cmdResponseLen - 1);
+        Serial.printf("r[%d]: 0x%02x != 0x55\r\n", _fw.cmdResponseLen - 1, r[_fw.cmdResponseLen - 1]);
         status = false;
     }
 
     // Check for "Message received and executed successfully" status (0)
     if (r[7] != 0)
     {
-        Serial.printf("r[7] != 0\r\n");
+        Serial.printf("r[7]: 0x%02x != 0\r\n", r[7]);
         status = false;
     }
     if (r[8] != 0)
     {
-        Serial.printf("r[8] != 0\r\n");
+        Serial.printf("r[8]: 0x%02x != 0\r\n", r[8]);
         status = false;
     }
     return status;
@@ -2208,7 +2208,7 @@ bool LG290P::fwSendErase()
 }
 
 // Send a firmware data packet; CRC computed in two chained passes to avoid a large stack buffer.
-int LG290P::fwSendPacket(const uint8_t *data, size_t len)
+bool LG290P::fwSendPacket(const uint8_t *data, size_t len, bool lastPacket)
 {
     size_t lengthPayload = 4 + len;
     //size_t commandLength = 1 + 1 + 1 + 2 + lengthPayload + 4 + 1;
@@ -2220,7 +2220,7 @@ int LG290P::fwSendPacket(const uint8_t *data, size_t len)
     frame[2] = 0x04;
     frame[3] = (uint8_t)(lengthPayload >> 8);
     frame[4] = (uint8_t)(lengthPayload & 0xff);
-    fwInsertBigEndian(_fw.packetNumber, &frame[5]);
+    fwInsertBigEndian(_fw.packetNumber++, &frame[5]);
 
     // CRC covers: class + id + length[2] + packetNum[4] + data[len] (= commandLength - 6)
     uint32_t crc = computeFirmwareCrc32(0, &frame[1], 8);
@@ -2233,7 +2233,12 @@ int LG290P::fwSendPacket(const uint8_t *data, size_t len)
     _hwSerialPort->write(frame, 9);
     _hwSerialPort->write(data, len);
     _hwSerialPort->write(trailer, 5);
-    return 0;
+
+    // Start buffering the next packet
+    _fw.accumLen = 0;
+
+    // After sending the final packet, the bootloader may take up to 30 s to validate the full firmware and respond
+    return fwCheckResponseStatus(frame[1], frame[2], lastPacket ? 30 * 1000 : 500);
 }
 
 // Send reset command to boot into the newly flashed firmware (class 0x02, msg 0x31)
@@ -2382,22 +2387,8 @@ bool LG290P::updateFirmware(const uint8_t *data, size_t bytesToWrite)
 
         if (_fw.accumLen == LG290P_MAX_PAYLOAD_BYTES)
         {
-            fwSendPacket(_fw.accumBuf, LG290P_MAX_PAYLOAD_BYTES);
-            if (!fwGetResponse(500))
+            if (!fwSendPacket(_fw.accumBuf, LG290P_MAX_PAYLOAD_BYTES, false))
                 return false;
-
-            {
-                uint8_t *r = _fw.response;
-                uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
-                uint32_t rxCrc = ((uint32_t)r[9] << 24) | ((uint32_t)r[10] << 16) | ((uint32_t)r[11] << 8) | r[12];
-                if (r[0] != 0xAA || r[1] != 0x02 || r[2] != 0 || r[3] != 0 || r[4] != 4 || r[5] != 2 ||
-                    (r[6] != 4 && r[6] != 0) || rxCrc != crc || r[13] != 0x55)
-                    return false;
-                if (fwGetCommandStatus(&r[7]) != 0)
-                    return false;
-            }
-            _fw.packetNumber++;
-            _fw.accumLen = 0;
         }
     }
     return true;
@@ -2408,31 +2399,7 @@ bool LG290P::updateFirmwareEnd()
 {
     bool ok = true;
     if (_fw.accumLen > 0)
-    {
-        fwSendPacket(_fw.accumBuf, _fw.accumLen);
-
-        // After sending the final packet, the bootloader may take up to 30 s to validate the full firmware and respond
-
-        if (!fwGetResponse(30000))
-        {
-            ok = false;
-        }
-        else
-        {
-            {
-                uint8_t *r = _fw.response;
-                uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
-                uint32_t rxCrc = ((uint32_t)r[9] << 24) | ((uint32_t)r[10] << 16) | ((uint32_t)r[11] << 8) | r[12];
-                if (r[0] != 0xAA || r[1] != 0x02 || r[2] != 0 || r[3] != 0 || r[4] != 4 || r[5] != 2 ||
-                    (r[6] != 4 && r[6] != 0) || rxCrc != crc || r[13] != 0x55)
-                    ok = false;
-                else if (fwGetCommandStatus(&r[7]) != 0)
-                    ok = false;
-                else
-                    _fw.packetNumber++;
-            }
-        }
-    }
+        ok = fwSendPacket(_fw.accumBuf, _fw.accumLen, true);
 
     fwCleanup();
     return ok;

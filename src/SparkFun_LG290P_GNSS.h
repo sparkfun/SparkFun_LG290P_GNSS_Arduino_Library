@@ -1665,7 +1665,7 @@ class LG290P
     bool fwSendGetVersion();
     bool fwSendFirmwareInfo();
     bool fwSendErase();
-    int fwSendPacket(const uint8_t *data, size_t len);
+    bool fwSendPacket(const uint8_t *data, size_t len, bool lastPacket);
     bool fwSendReset();
 
     // Satellite reporting
