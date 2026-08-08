@@ -2045,6 +2045,104 @@ uint16_t LG290P::fwGetCommandStatus(const uint8_t *data)
     return (((uint16_t)data[0]) << 8) | data[1];
 }
 
+// Check the response
+bool LG290P::fwCheckResponseStatus(uint8_t txClass, uint8_t txId, uint32_t timeout)
+{
+    // Get the response
+    if (!fwGetResponse(timeout))
+        // Status response not received in timeout period
+        return false;
+
+    // Get the receive buffer
+    uint8_t *r = _fw.response;
+
+    // Compute the expected CRC for the message (response class to packet CRC)
+    uint32_t crc = computeFirmwareCrc32(0, &r[1], _fw.cmdResponseLen - 1 - 4 - 1);
+
+    // Get the payloadBytes and CRC from the received packet
+    uint16_t payloadBytes = _fw.cmdResponseLen - 1 - 1 - 1 - 2 - 4 - 1;
+    bool status = true;
+
+    // Validate the status packet
+    if (r[0] != 0xAA)              // Header byte
+    {
+        Serial.printf("r[0] != 0xaa\r\n");
+        status = false;
+    }
+    if (r[1] != 2)
+    {
+        Serial.printf("r[1] != 2\r\n");
+        status = false;
+    }
+    if (r[2] != 0)
+    {
+        Serial.printf("r[2] != 0\r\n");
+        status = false;
+    }
+    if (r[3] != (payloadBytes >> 8))
+    {
+        Serial.printf("r[2] != 0x%02x\r\n", payloadBytes >> 8);
+        status = false;
+    }
+    if (r[4] != (payloadBytes & 0xff))
+    {
+        Serial.printf("r[3] != 0x%02x\r\n", payloadBytes & 0xff);
+        status = false;
+    }
+    if (r[5] != txClass)
+    {
+        Serial.printf("r[5] != 0x%02x\r\n", txClass);
+        status = false;
+    }
+    if (r[6] != txId)
+    {
+        Serial.printf("r[6] != 0x%02x\r\n", txId);
+        status = false;
+    }
+    if (r[_fw.cmdResponseLen - 5] != (uint8_t)(crc >> 24))
+    {
+        Serial.printf("r[%d] != 0x%02x\r\n", _fw.cmdResponseLen - 5,
+                      (uint8_t)(crc >> 24));
+        status = false;
+    }
+    if (r[_fw.cmdResponseLen - 4] != (uint8_t)(crc >> 16))
+    {
+        Serial.printf("r[%d] != 0x%02x\r\n", _fw.cmdResponseLen - 4,
+                      (uint8_t)(crc >> 16));
+        status = false;
+    }
+    if (r[_fw.cmdResponseLen - 3] != (uint8_t)(crc >> 8))
+    {
+        Serial.printf("r[%d] != 0x%02x\r\n", _fw.cmdResponseLen - 3,
+                      (uint8_t)(crc >> 8));
+        status = false;
+    }
+    if (r[_fw.cmdResponseLen - 2] != (uint8_t)crc)
+    {
+        Serial.printf("r[%d] != 0x%02x\r\n", _fw.cmdResponseLen - 2,
+                      (uint8_t)crc);
+        status = false;
+    }
+    if (r[_fw.cmdResponseLen - 1] != 0x55)
+    {
+        Serial.printf("r[%d] != 0x55\r\n", _fw.cmdResponseLen - 1);
+        status = false;
+    }
+
+    // Check for "Message received and executed successfully" status (0)
+    if (r[7] != 0)
+    {
+        Serial.printf("r[7] != 0\r\n");
+        status = false;
+    }
+    if (r[8] != 0)
+    {
+        Serial.printf("r[8] != 0\r\n");
+        status = false;
+    }
+    return status;
+}
+
 // Write a 32-bit value big-endian into a 4-byte buffer
 void LG290P::fwInsertBigEndian(uint32_t val, uint8_t *buf)
 {

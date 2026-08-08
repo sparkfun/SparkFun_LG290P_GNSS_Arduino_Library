@@ -1658,6 +1658,7 @@ class LG290P
     int fwReadByte(uint8_t *b);
     void fwPushBack(uint8_t b);
     bool fwGetResponse(uint32_t timeoutMs);
+    bool fwCheckResponseStatus(uint8_t txClass, uint8_t txId, uint32_t timeout);
     uint16_t fwGetCommandStatus(const uint8_t *data);
     void fwInsertBigEndian(uint32_t val, uint8_t *buf);
     int fwSendGetVersion();
