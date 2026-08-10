@@ -32,6 +32,7 @@ static const int lg290pParserCount = sizeof(lg290pParserTable) / sizeof(lg290pPa
 #define BUFFER_LENGTH 3000
 
 #define LG290P_MAX_PAYLOAD_BYTES    (4 * 1024)
+#define LG290P_MAX_RETRIES          3
 
 //----------------------------------------
 // Globals
@@ -2224,12 +2225,13 @@ bool LG290P::fwSendPacket(const uint8_t *data, size_t len, bool lastPacket)
     fwInsertBigEndian(crc, trailer);
     trailer[4] = 0x55;
 
+    // Start buffering the next packet
+    _fw.accumLen = 0;
+
+    // Send the firmware packet
     _hwSerialPort->write(frame, 9);
     _hwSerialPort->write(data, len);
     _hwSerialPort->write(trailer, 5);
-
-    // Start buffering the next packet
-    _fw.accumLen = 0;
 
     // After sending the final packet, the bootloader may take up to 30 s to validate the full firmware and respond
     return fwCheckResponseStatus(frame[1], frame[2], lastPacket ? 30 * 1000 : 500);
@@ -2350,10 +2352,12 @@ bool LG290P::updateFirmwareBegin(size_t firmwareSize, uint32_t firmwareCrc32, bo
             break;
 
         // FIRMWARE_ERASE: erase flash, wait up to 30 s
-        if (!fwSendErase())
-            break;
-
-        return true;
+        for (int retryCount = 0; retryCount < LG290P_MAX_RETRIES; retryCount++)
+        {
+            delay(10);
+            if (fwSendErase())
+                return true;
+        }
     } while (0);
 
     // Cleanup after the error
