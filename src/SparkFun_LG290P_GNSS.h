@@ -1488,7 +1488,7 @@ class LG290P
     bool updateFirmware(const uint8_t *data, size_t bytesToWrite);
 
     /**
-     * @brief Flush any remaining buffered bytes as a final (partial) firmware packet.
+     * @brief Cleanup after the firmware update
      * @return true if the last packet was accepted, false on error
      */
     bool updateFirmwareEnd();
@@ -1641,7 +1641,7 @@ class LG290P
     {
         size_t firmwareSize = 0;
         uint32_t firmwareCrc = 0;
-        int32_t packetNumber = 0;
+        uint32_t packetNumber = 0;
         int32_t packetCount = 0;
         uint8_t *accumBuf = nullptr; // malloc'd 4096 bytes in updateFirmwareBegin()
         size_t accumLen = 0;
@@ -1658,13 +1658,13 @@ class LG290P
     int fwReadByte(uint8_t *b);
     void fwPushBack(uint8_t b);
     bool fwGetResponse(uint32_t timeoutMs);
-    uint16_t fwGetCommandStatus(const uint8_t *data);
+    bool fwCheckResponseStatus(uint8_t txClass, uint8_t txId, uint32_t timeout);
     void fwInsertBigEndian(uint32_t val, uint8_t *buf);
-    int fwSendGetVersion();
-    int fwSendFirmwareInfo();
-    int fwSendErase();
-    int fwSendPacket(const uint8_t *data, size_t len, int32_t packetNum);
-    int fwSendReset();
+    bool fwSendGetVersion();
+    bool fwSendFirmwareInfo();
+    bool fwSendErase();
+    bool fwSendPacket(const uint8_t *data, size_t len, bool lastPacket);
+    bool fwSendReset();
 
     // Satellite reporting
     std::map<std::string /* talker id */, unsigned long /* millis */> satelliteUpdateTime;
