@@ -201,14 +201,18 @@ bool LG290P::update()
 {
     bool newData = false;
 
-    lg290PLibrarySemaphoreBlock = true; // Allow external tasks to control serial hardware
+    // sendCommand() calls update() while it holds the block. Only release a block taken here, so
+    // external tasks don't take the command response while sendCommand() is waiting for it.
+    bool blockTakenHere = (lg290PLibrarySemaphoreBlock == false);
+    lg290PLibrarySemaphoreBlock = true; // Prevent external tasks from harvesting serial data
 
     newData = serialAvailable(); // Check if new data needs parsing
 
     while (serialAvailable())
         update(serialRead()); // Pass character from Serial stream to parser
 
-    lg290PLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
+    if (blockTakenHere)
+        lg290PLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
 
     return newData;
 }
@@ -218,14 +222,17 @@ bool LG290P::update(uint8_t *incomingBuffer, uint16_t bufferLength)
 {
     bool newData = false;
 
-    lg290PLibrarySemaphoreBlock = true; // Allow external tasks to control serial hardware
+    // This may run in another task while sendCommand() holds the block. Only release a block taken here.
+    bool blockTakenHere = (lg290PLibrarySemaphoreBlock == false);
+    lg290PLibrarySemaphoreBlock = true; // Prevent sendCommand() from being called while parsing
 
     newData = serialAvailable(); // Check if new data needs parsing
 
     for (int x = 0; x < bufferLength; x++)
         update(incomingBuffer[x]);
 
-    lg290PLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
+    if (blockTakenHere)
+        lg290PLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
 
     return newData;
 }
@@ -1087,8 +1094,15 @@ bool LG290P::transmit(const char *command, const char *parms)
 // If you want to see the response string, you can get it from getCommandResponse()
 bool LG290P::sendCommand(const char *command, const char *parms, uint16_t maxWaitMs, bool waitForResponse)
 {
+    // Another task may be parsing a buffer with update(buffer, length), which takes much less than this.
+    // Wait for it instead of failing the command. A call from within update() (see issue #26) still fails.
+    for (unsigned long start = millis(); lg290PLibrarySemaphoreBlock && (millis() - start < 50);)
+        delay(1);
     if (lg290PLibrarySemaphoreBlock)
+    {
+        debugPrintf("sendCommand(\"%s\", \"%s\"): library busy", command, parms);
         return false;
+    }
 
     bool success = false;
 
@@ -1100,7 +1114,11 @@ bool LG290P::sendCommand(const char *command, const char *parms, uint16_t maxWai
 
     // add $ and checksum and transmit
     if (!transmit(command, parms))
+    {
+        commandName.clear();
+        lg290PLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
         return false;
+    }
 
     if (waitForResponse)
         debugPrintf("...sendCommand: waiting for response for %s", command);
